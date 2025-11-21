@@ -1,0 +1,87 @@
+{
+  "input_file": "test.odt",
+  "output_odt": "test_modified.odt",
+  "output_pdf": "test_modified.pdf",
+  "libreoffice_portable_path": ".\\LibreOfficePortable_25.2.3",
+  "groups": [
+    {
+      "pattern": ["請填入姓名"],
+      "replacement": "王小明"
+    },
+    {
+      "pattern": ["請填入所屬部門"],
+      "replacement": "SDD"
+    },
+    {
+      "pattern": ["請", "填", "入分機"],
+      "replacement": "AAA"
+    },
+    {
+      "pattern": ["請", "填", "入財產編號"],
+      "replacement": "PPP"
+    },
+    {
+      "pattern": ["請", "填", "入檢查日期"],
+      "replacement": "2025-11-20"
+    },
+    {
+      "pattern": ["請勾選檢查狀況並填寫查核紀錄"],
+      "replacement": "已檢查，符合規範"
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/1-1.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/2-1.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/3-1.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/4-1.png",
+        "./images/4-2.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/5-1.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/8-1.png",
+		"./images/8-2.png",
+		"./images/8-3.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/9-1.png",
+        "./images/9-2.png"
+      ]
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/10-1.png",
+		"./images/10-2.png",
+		"./images/10-3.png",
+		"./images/10-4.png"
+      ]
+    }
+  ]
+}

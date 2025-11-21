@@ -1,0 +1,412 @@
+# ODT 自動填寫與圖片插入工具 - 開發歷程記錄
+
+## 專案概述
+本專案開發了一個 Python 工具，用於自動處理 ODT（OpenDocument Text）檔案：
+- 自動填寫文字欄位（支援文字節點分散處理）
+- 自動插入圖片到指定位置
+- 自動替換勾選框（□ → ■）
+- 匯出為 PDF 檔案
+
+## 開發時間線
+
+### 第一階段：基礎 ODT 修改功能
+**需求**: 修改現有 test.odt 檔案，加入文字並另存為新檔及 PDF
+
+**實作**:
+- 使用 odfpy 庫進行 ODT 檔案操作
+- 實作基本的文字替換功能
+- 整合 LibreOffice 進行 PDF 匯出
+
+### 第二階段：LibreOffice Portable 支援
+**需求**: 支援 LibreOffice Portable 版本，使用相對路徑
+
+**實作**:
+- 新增路徑搜尋優先順序：系統安裝版 → 自訂路徑
+- 支援相對路徑設定
+- 實作自動轉換相對路徑為絕對路徑
+
+### 第三階段：JSON 驅動的欄位替換
+**需求**: 從 data.json 讀取資料，自動填寫 ODT 中的欄位（如「請填入姓名」）
+
+**實作**:
+- 實作 JSON 資料讀取功能
+- 建立文字替換引擎
+- 支援單一節點的文字替換
+
+**問題**: 某些欄位無法被替換
+
+### 第四階段：文字節點分散問題處理
+**問題**: ODT 檔案中的文字可能分散在多個節點
+- 例如：["請", "填", "入分機"] 分散在三個節點中
+
+**解決方案**:
+1. 實作 `get_all_text_nodes()` - 遞迴取得所有文字節點
+2. 實作 `replace_text_in_nodes()` - 群組模式匹配
+3. 新增三層替換策略：
+   - 第一層：群組模式匹配（處理分散節點）
+   - 第二層：單一節點替換
+   - 第三層：合併文字後替換（降級方案）
+
+**JSON 格式設計**:
+```json
+{
+  "groups": [
+    {
+      "pattern": ["請", "填", "入分機"],
+      "replacement": "AAA"
+    }
+  ]
+}
+```
+
+### 第五階段：格式保留優化
+**問題**: 替換時將整個段落合併，失去原有格式
+
+**解決方案**:
+- 優先使用群組模式和單節點替換
+- 只在必要時才合併文字節點
+- 保留 ODT 原有的格式和樣式
+
+### 第六階段：表格資料填寫（已廢棄）
+**需求**: 在表格中填寫資料
+
+**嘗試方案**:
+1. 複雜的列匹配方案（根據特定欄位內容定位）
+2. 索引方案（根據第 N 次出現來替換）
+
+**結論**:
+- table_data 功能被移除
+- 改用統一的 groups 方案，更簡潔且功能完整
+
+### 第七階段：勾選框自動替換功能
+**需求**: 找到「符合」前的 □，替換成 ■（不包含「不符合」）
+
+**演進過程**:
+1. **版本 1**: 使用字串合併方式
+   - 問題：會匹配到「不符合」中的「符合」
+
+2. **版本 2**: 檢查前一個字元是否為「不」
+   - 問題：`prev_node` 可能是空的
+
+3. **版本 3**: 改用節點階層處理
+   - 直接檢查節點內容是否完全等於「符合」
+   - 檢查前一個節點是否為「不」
+   - 往前搜尋包含 □ 的節點並替換
+
+**技術細節**:
+- 使用 base64 編碼儲存特殊符號
+  - `74Kj` (base64) → □ (空勾選框)
+  - `4pag` (base64) → ■ (實心勾選框)
+- 加入類型檢查避免 list 錯誤
+- 節點層級處理，不使用字串合併
+
+**最終決定**: 移除此功能（根據實際需求調整）
+
+### 第八階段：圖片插入功能
+**需求**:
+- 在指定位置插入圖片（PNG 格式）
+- 根據「請截圖佐證」出現次數插入不同圖片
+- 支援單張或多張圖片
+- 圖片要等比例縮小
+
+**實作過程**:
+
+#### 8.1 基礎圖片插入
+- 新增 `insert_images_to_paragraph()` 函數
+- 使用 odfpy 的 Frame 和 Image 元素
+- 固定尺寸：寬 10cm，高 7.5cm
+
+#### 8.2 圖片命名規則方案（已廢棄）
+**原方案**: 根據檔名題號來匹配
+- 1-1.png, 1-2.png → 第 1 次出現
+- 2-1.png, 2-2.png → 第 2 次出現
+
+**問題**: 過於複雜，且不靈活
+
+#### 8.3 JSON 定義方案（最終方案）
+**新方案**: 在 JSON 中明確定義每次出現要插入的圖片
+
+```json
+{
+  "pattern": ["請截圖佐證"],
+  "replacement": ["./images/1-1.png", "./images/1-2.png"]  // 第1次
+},
+{
+  "pattern": ["請截圖佐證"],
+  "replacement": ["./images/2-1.png"]  // 第2次
+}
+```
+
+**實作邏輯**:
+1. 建立 pattern 到 groups 的映射
+   - `{"請截圖佐證": [group1, group2, group3, ...]}`
+2. 根據出現次數選擇對應的 group
+   - 第 1 次 → group_list[0]
+   - 第 2 次 → group_list[1]
+3. 插入該 group 定義的圖片
+
+#### 8.4 等比例縮放
+**需求**: 圖片要等比例縮小，不要變形
+
+**實作**:
+- 使用 Pillow (PIL) 讀取圖片原始尺寸
+- 計算公分單位：`(像素 / DPI) * 2.54`
+- 如果超過最大寬度（15cm），等比例縮小
+- 保持寬高比
+
+**技術細節**:
+```python
+if orig_width_cm > max_width_cm:
+    scale_ratio = max_width_cm / orig_width_cm
+    final_width_cm = max_width_cm
+    final_height_cm = orig_height_cm * scale_ratio
+```
+
+#### 8.5 段落清空問題
+**問題**: `removeChild()` 導致 AssertionError
+
+**原因**: 某些節點（如純文字節點）不是標準的 Element 物件
+
+**解決方案**:
+1. 先收集所有子節點（避免迭代時修改）
+2. 逐一嘗試移除，失敗則跳過
+3. 最後如果還有殘留，直接清空 childNodes 列表
+4. 整個過程用 try-except 包裹
+
+## 技術棧
+
+### 核心依賴
+- **odfpy** (>=1.4.1): ODT 檔案操作
+- **Pillow** (>=10.0.0): 圖片處理和尺寸讀取
+- **LibreOffice**: PDF 匯出
+
+### 關鍵技術
+1. **ODT DOM 操作**: 使用 odfpy 的 element 和 opendocument 模組
+2. **遞迴節點遍歷**: 處理 ODT 的樹狀結構
+3. **文字節點分組**: 處理 ODT 的文字分散問題
+4. **圖片嵌入**: 使用 Frame 和 Image 元素
+5. **Base64 編碼**: 儲存特殊 Unicode 字元
+
+## 檔案結構
+
+```
+ISMS-RPA/
+├── main.py                    # 主程式
+├── debug_odt.py               # ODT 結構偵錯工具
+├── test_replace.py            # 測試腳本
+├── data.json                  # 配置檔案
+├── requirements.txt           # Python 依賴
+├── RFP.txt                    # 本文件
+├── test.odt                   # 輸入檔案
+├── test_modified.odt          # 輸出檔案
+├── test_modified.pdf          # PDF 輸出
+├── images/                    # 圖片目錄
+│   ├── 1-1.png
+│   ├── 1-2.png
+│   ├── 2-1.png
+│   └── ...
+└── LibreOfficePortable_25.2.3/ # LibreOffice Portable
+```
+
+## 主要函數說明
+
+### 文字處理函數
+- `get_all_text_nodes(element)`: 遞迴取得所有文字節點
+- `replace_text_in_nodes(text_nodes, replacements, groups)`: 智能文字替換
+- `replace_text_in_paragraph(element, replacements, groups)`: 段落層級替換
+- `replace_text_in_element(doc, element, replacements, groups, ...)`: 遞迴元素處理
+
+### 圖片處理函數
+- `insert_images_to_paragraph(doc, paragraph, image_paths, max_width_cm)`: 插入圖片並等比例縮放
+
+### 文件處理函數
+- `modify_odt_file(input_file, output_file, replacements, groups)`: 修改 ODT 檔案主函數
+- `export_to_pdf_libreoffice(odt_file, pdf_file, libreoffice_portable_path)`: PDF 匯出
+
+### 工具函數
+- `load_json_data(json_file)`: 讀取 JSON 配置
+
+## data.json 配置格式
+
+```json
+{
+  "groups": [
+    {
+      "pattern": ["請填入姓名"],
+      "replacement": "王小明"
+    },
+    {
+      "pattern": ["請", "填", "入分機"],
+      "replacement": "AAA"
+    },
+    {
+      "pattern": ["請截圖佐證"],
+      "replacement": [
+        "./images/1-1.png",
+        "./images/1-2.png"
+      ]
+    }
+  ]
+}
+```
+
+### 配置說明
+- **pattern**: 要匹配的文字（可以是字串或陣列，處理文字分散）
+- **replacement**:
+  - 字串：替換文字
+  - 陣列：插入圖片路徑列表
+
+## 關鍵問題與解決方案總結
+
+### 1. 文字節點分散問題
+**問題**: ODT 將文字分散儲存在多個節點
+**解決**: 實作群組模式匹配，支援跨節點的文字識別
+
+### 2. 格式保留問題
+**問題**: 文字替換導致格式丟失
+**解決**: 三層替換策略，優先保留原有節點結構
+
+### 3. 圖片匹配複雜度
+**問題**: 根據檔名判斷題號過於複雜
+**解決**: 改用 JSON 明確定義每次出現的圖片列表
+
+### 4. 圖片變形問題
+**問題**: 固定尺寸導致圖片變形
+**解決**: 使用 Pillow 讀取原始尺寸，計算等比例縮放
+
+### 5. 節點移除 AssertionError
+**問題**: 某些特殊節點無法正常移除
+**解決**: 容錯處理，逐一嘗試移除，失敗則直接清空列表
+
+## 使用方式
+
+### 1. 安裝依賴
+```bash
+pip install -r requirements.txt
+```
+
+### 2. 準備檔案
+- 將模板 ODT 檔案命名為 `test.odt`
+- 將圖片放在 `./images/` 目錄
+- 編輯 `data.json` 設定替換規則
+
+### 3. 執行程式
+```bash
+python main.py
+```
+
+### 4. 輸出結果
+- `test_modified.odt`: 修改後的 ODT 檔案
+- `test_modified.pdf`: 匯出的 PDF 檔案
+
+## 除錯工具
+
+### debug_odt.py
+用於查看 ODT 檔案的內部結構和文字節點分布
+
+**使用方式**:
+```bash
+python debug_odt.py
+```
+
+**功能**:
+- 顯示元素類型（p, h, table, table-row 等）
+- 顯示文字節點內容
+- 顯示節點階層關係
+- 將 \n 顯示為 \\n 便於查看
+
+## 開發經驗總結
+
+### ODT 檔案特性
+1. 文字可能分散在多個相鄰節點中
+2. 某些節點不是標準 Element（如純文字節點）
+3. 需要保留原有的樣式和格式結構
+4. 圖片需要透過 Frame 包裹才能正確顯示
+
+### 最佳實踐
+1. **優先使用群組匹配**: 避免文字分散問題
+2. **漸進式替換策略**: 從保留最多格式到降級方案
+3. **容錯處理**: 對於節點操作要有備案
+4. **明確配置**: 使用 JSON 明確定義行為，避免猜測
+5. **工具輔助**: 使用 debug 工具理解 ODT 結構
+
+### 廢棄的方案
+- ❌ 複雜的表格列匹配方案
+- ❌ 根據檔名判斷圖片題號
+- ❌ 勾選框自動替換功能（根據需求）
+
+### 第九階段：RPA 自動截圖功能
+**需求**: 自動開啟各種 Windows 視窗並截圖，作為 ISMS 稽核佐證
+
+**實作模組**:
+
+#### 9.1 captureISMS_1.py - CMD 指令截圖
+- 開啟 CMD 視窗執行指令並截圖
+- `execute_cmd_and_screenshot(command, output_filename, scroll_to_top, wait_time)` 函數
+- 支援參數：
+  - `scroll_to_top`: 截圖前捲動到最上方
+  - `wait_time`: 等待指令執行時間（秒）
+- 指令：
+  - `net user {username}` → 1-1.png
+  - `systeminfo` → 8-1.png（捲到最上方）
+- 使用 pyperclip 貼上指令避免 IME 問題
+- 執行前自動 cls 清空畫面
+
+#### 9.2 captureISMS_2.py - 螢幕保護裝置設定截圖
+- 開啟螢幕保護裝置設定視窗並截圖
+- 使用 `rundll32.exe` 開啟
+- 截圖儲存為 2-1.png
+
+#### 9.3 captureISMS_3.py - 程式與功能截圖
+- 開啟控制台的程式與功能視窗並截圖
+- 使用 `control.exe appwiz.cpl` 開啟
+- 截圖儲存為 3-1.png
+
+#### 9.4 captureISMS_4.py - 賽門鐵克 (Symantec) 截圖
+- 使用 pywinauto 連接 Symantec Endpoint Protection 視窗
+- 截圖內容：
+  - 主畫面 → 4-1.png
+  - 防網路和主機刺探利用設定 → 4-2.png（點擊選項按鈕 → 變更設定）
+  - 病毒與間諜軟體防護日誌 → 5-1.png（點擊選項按鈕 → 檢視日誌）
+- 技術：
+  - pywinauto UIA backend 連接視窗
+  - pyautogui 鍵盤操作選擇選單項目
+  - Windows API (PostMessageW) 關閉視窗
+
+#### 9.5 captureISMS_5.py - Windows Update 更新紀錄截圖
+- 開啟 Windows Update 更新紀錄並截圖
+- 使用 `ms-settings:windowsupdate-history` 開啟
+- 自動調整視窗大小 (1024x768)
+- 截圖儲存為 8-2.png
+
+**整合到 main.py**:
+- 步驟 1: CMD 視窗截圖 (captureISMS_1)
+- 步驟 2: 螢幕保護裝置設定截圖 (captureISMS_2)
+- 步驟 3: 程式與功能截圖 (captureISMS_3)
+- 步驟 4: 賽門鐵克截圖 (captureISMS_4)
+- 步驟 5: Windows Update 更新紀錄截圖 (captureISMS_5)
+
+**技術棧新增**:
+- **pyautogui**: 螢幕截圖、滑鼠點擊、鍵盤輸入
+- **pygetwindow**: 視窗搜尋與操作
+- **pywinauto**: Windows UI 自動化（UIA backend）
+- **pyperclip**: 剪貼簿操作
+- **ctypes**: Windows API 呼叫 (SetForegroundWindow, PostMessageW 等)
+
+## 未來可能的改進
+
+1. **圖片壓縮**: 自動壓縮大圖片以減少檔案大小
+2. **批次處理**: 支援一次處理多個 ODT 檔案
+3. **圖片位置控制**: 支援更精確的圖片定位（左對齊、置中等）
+4. **樣式保留增強**: 更好地保留原有文字格式
+5. **錯誤報告**: 更詳細的錯誤訊息和處理建議
+6. **GUI 介面**: 提供圖形化操作介面
+
+## 結論
+
+本專案經過多次迭代，從簡單的文字替換發展到支援圖片插入的完整 ODT 自動化處理工具。關鍵在於理解 ODT 的內部結構，設計靈活的配置格式，以及實作健壯的錯誤處理機制。
+
+最終方案簡潔且功能完整，透過 JSON 配置即可輕鬆處理各種文字替換和圖片插入需求。
+
+---
+開發完成日期: 2025-11-20

@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python test_tray_icons.py:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
